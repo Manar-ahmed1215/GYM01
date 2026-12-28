@@ -1,6 +1,9 @@
 using GYM01.Contexts;
+using GYM01.Profiles;
 using GYM01.Repositories.Classes;
 using GYM01.Repositories.Interfaces;
+using GYM01.Services.Classess;
+using GYM01.Services.Interfaces;
 using GYM02.Repositories.Classes;
 using GYM02.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -18,13 +21,16 @@ namespace GYM01
             #region Services
             builder.Services.AddDbContext<GymDbContext>(options =>
             {
-                // options.UseSqlServer(builder.Configuration.GetSection("ConnectionStrings")["DefaultConnection"]);
-                //options.UseSqlServer(builder.Configuration["ConnectionStrings:DefaultConnection"]);
                 options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"));
             });
             builder.Services.AddScoped<IPlanRepository, PlanRepository>();
-            builder.Services.AddScoped<IMembershipRepository , MembershipRepository>();
-
+            builder.Services.AddScoped<IMembershipRepository, MembershipRepository>();
+            builder.Services.AddScoped<IPlanService, PlanService>();
+            builder.Services.AddScoped<IMemberRepositorie, MemberRepositories>();
+            builder.Services.AddScoped<IMemberService, MemberService>();
+            builder.Services.AddAutoMapper(config =>{
+                config.AddProfile(new MappingProfile());
+            });
             #endregion
 
             var app = builder.Build();

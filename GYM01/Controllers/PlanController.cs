@@ -1,109 +1,76 @@
-﻿using GYM01.Contexts;
-using GYM01.Repositories.Interfaces;
-using GYM01.ViewModels;
-using GYM02.Repositories.Interfaces;
+﻿using GYM01.Services.Interfaces;
+using GYM01.ViewModels.Plans;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GYM01.Controllers
 {
     public class PlanController : Controller
     {
-        private readonly IPlanRepository _planRepository;
+        private readonly IPlanService _planService;
 
-        private readonly IMembershipRepository _membershipRepository;
-
-        public PlanController(IPlanRepository planRepository, IMembershipRepository membershipRepository)
+        public PlanController(IPlanService planService)
         {
-            _planRepository = planRepository;
-            _membershipRepository = membershipRepository;
+            _planService = planService;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(CancellationToken ct)
         {
-            var plans = await _planRepository.GetAllAsync();
-            //Manual Mapping
-
-            var planViewModels = plans.Select(P => new PlanViewModel
-            {
-                Id = P.Id,
-                Description = P.Description,
-                DurationDays = P.DurationDays,
-                IsActive = P.IsActive,
-                Name = P.Name,
-                Price = P.Price
-
-            });
-
+            var planViewModels = await _planService.GetAllPlansAsync(ct);
             return View(planViewModels);
-
         }
+
         #region Edit
         #region Get
         [HttpGet]
         public async Task<IActionResult> Edit(int id, CancellationToken ct)
         {
-            var plan = await _planRepository.GetPlanByIdAsync(id, ct);
-            if (plan is null || !plan.IsActive)
+            var viewModel = await _planService.GetPlanByIdAsync(id, ct);
+            if (viewModel is null)
             {
                 TempData["ErrorMessage"] = "This Plan Can not Be Edited";
                 return RedirectToAction(nameof(Index));
             }
-            var HasCurrentMembershipsAsync =
-                await _membershipRepository.AnyAsync(m => m.PlanId == id && m.EndDate > DateTime.Now, ct);
-            if (HasCurrentMembershipsAsync)
-            {
-                TempData["ErrorMessage"] = "This Plan Can not Be Edited";
-                return RedirectToAction(nameof(Index));
-            }
-            var ViewModel = new UpdateViewModel()
-            {
-                PlanName = plan.Name,
-                Description = plan.Description,
-                DurationDays = plan.DurationDays,
-                Price = plan.Price
-            };
-            return View(ViewModel);
+
+            return View(viewModel);
         }
         #endregion
+
         #region Post
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit([FromRoute] int id, UpdateViewModel updatedplan,
-            CancellationToken ct)
+        public async Task<IActionResult> Edit([FromRoute] int id, UpdateViewModel updatedPlan, CancellationToken ct)
         {
-            if (!ModelState.IsValid) return View(updatedplan);
-            var plan = await _planRepository.GetPlanByIdAsync(id, ct);
-            if (plan is null || !plan.IsActive)
+            if (!ModelState.IsValid)
+                return View(updatedPlan);
+
+            var updated = await _planService.UpdatePlanAsync(id, updatedPlan, ct);
+            if (updated)
             {
-                TempData["ErrorMessage"] = "This Plan Can not Be Edited";
+                TempData["SuccessMessage"] = "Plan Updated Successfully";
                 return RedirectToAction(nameof(Index));
             }
-            var HasCurrentMembershipsAsync =
-                await _membershipRepository.AnyAsync(m => m.PlanId == id && m.EndDate > DateTime.Now, ct);
-            if (HasCurrentMembershipsAsync)
-            {
-                TempData["ErrorMessage"] = "This Plan Can not Be Edited";
-                return RedirectToAction(nameof(Index));
-            }
-            //Modification
-            plan.Description = updatedplan.Description;
-            plan.Price = updatedplan.Price;
-            plan.DurationDays = updatedplan.DurationDays;
-            plan.UpdatedAt = DateTime.Now;
-            var result = await _planRepository.UpdateAsync(ct) > 0;
+
+            ModelState.AddModelError(string.Empty, "Plan Failed To Update");
+            return View(updatedPlan);
+        }
+        #endregion
+        #endregion
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ToggleStatus(int id, CancellationToken ct)
+        {
+            var result = await _planService.ToggleActivationAsync(id, ct);
             if (result)
             {
-                TempData["SucessMessage"] = "Plan Updated Sucessfully";
-                return RedirectToAction(nameof(Index));
+                TempData["SuccessMessage"] = "Plan Activation Toggled Successfully";
             }
             else
             {
-                ModelState.AddModelError(string.Empty, "Plan Failed To Update");
-                return View(updatedplan);
+                TempData["ErrorMessage"] = "Cannot toggle plan status while it has active or upcoming memberships.";
             }
-        #endregion
-        #endregion
+
+            return RedirectToAction(nameof(Index));
         }
     }
 }
